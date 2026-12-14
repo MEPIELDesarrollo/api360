@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Notifications\UserInvitationNotification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Validation\Rule;
 
 /**
@@ -20,7 +22,12 @@ class UserController extends Controller
      */
     public function get()
     {
-        return response()->json(User::all(), 200);
+
+        $users = User::with('roles:id,name')
+            ->orderBy('id', 'desc')
+            ->get();
+
+        return response()->json($users, 200);
     }
 
     /**
@@ -35,22 +42,38 @@ class UserController extends Controller
     public function create(Request $request)
     {
         $validated = $request->validate([
-            'name'     => 'required|string|max:255',
-            'email'    => 'required|string|email|max:255|unique:users',
-            'password' => 'required|string|min:8',
-            'level'    => 'required|integer|between:0,4',
+            'name'        => 'required|string|max:255',
+            'email'       => 'required|string|email|max:255|unique:users,email',
+            'role'        => 'required|string|exists:roles,name',
+            'scope_type'  => ['required', Rule::in(['UN', 'CC', 'Departamento'])],
+            'scope_items' => 'required|array|min:1',
+            'scope_items.*' => 'string|max:255',
+            'position'    => 'required|string|max:150',
+            'phone'       => 'nullable|string|max:30',
+            'is_active'   => 'boolean',
         ]);
 
         $user = User::create([
-            'name'     => $validated['name'],
-            'email'    => $validated['email'],
-            'password' => Hash::make($validated['password']),
-            'level'    => $validated['level'],
+            'name'        => $validated['name'],
+            'email'       => $validated['email'],
+            'password'    => null, // Queda pendiente hasta que acepte la invitación
+            'level'       => 2,
+            'position'    => $validated['position'],
+            'phone'       => $validated['phone'] ?? null,
+            'scope_type'  => $validated['scope_type'],
+            'scope_items' => $validated['scope_items'],
+            'is_active'   => $validated['is_active'] ?? true,
         ]);
 
+        $user->syncRoles([$validated['role']]);
+
+       // Generar token y enviar correo de invitación
+        $token = Password::createToken($user);
+        $user->notify(new UserInvitationNotification($token));
+
         return response()->json([
-            'message' => 'Usuario creado con éxito',
-            'user'    => $user
+            'message' => 'Usuario creado e invitación enviada por correo',
+            'user'    => $user->load('roles:id,name')
         ], 201);
     }
 
@@ -61,10 +84,15 @@ class UserController extends Controller
      */
     public function getResponsibles()
     {
-        $users = User::whereIn('level', [0, 1, 2, 3])
+        /*$users = User::whereIn('level', [0, 1, 2, 3])
                      ->whereNull('deleted_at')
                      ->select('id', 'name', 'email')
-                 ->get();
+                 ->get();*/
+
+        $users = User::where('is_active', true)
+            ->select('id', 'name', 'email')
+            ->orderBy('name')
+            ->get();
 
         return response()->json($users, 200);
     }
@@ -76,7 +104,7 @@ class UserController extends Controller
      */
     public function show($id)
     {
-        $user = User::findOrFail($id);
+        $user = User::with('roles:id,name')->findOrFail($id);
         return response()->json($user, 200);
     }
 
@@ -90,24 +118,76 @@ class UserController extends Controller
         $user = User::findOrFail($id);
 
         $validated = $request->validate([
-            'name'     => 'sometimes|string|max:255',
-            'email'    => [
+            'name'        => 'sometimes|string|max:255',
+            'email'       => [
                 'sometimes', 'string', 'email', 'max:255',
-                Rule::unique('users')->ignore($user->id)
+                Rule::unique('users', 'email')->ignore($user->id)
             ],
-            'password' => 'sometimes|string|min:8',
-            'level'    => 'sometimes|integer|between:0,4',
+            'role'        => 'sometimes|string|exists:roles,name',
+            'scope_type'  => ['sometimes', Rule::in(['UN', 'CC', 'Departamento'])],
+            'scope_items' => 'sometimes|array|min:1',
+            'scope_items.*' => 'string|max:255',
+            'position'    => 'sometimes|string|max:150',
+            'phone'       => 'sometimes|nullable|string|max:30',
+            'is_active'   => 'sometimes|boolean',
         ]);
 
-        if (isset($validated['password'])) {
+        /*if (isset($validated['password'])) {
             $validated['password'] = Hash::make($validated['password']);
-        }
+        }*/
+
+        $roleName = $validated['role'] ?? null;
+        unset($validated['role']);
 
         $user->update($validated);
 
+        if ($roleName) {
+            $user->syncRoles([$roleName]);
+        }
+
+        // Si el administrador lo desactiva, revoca sus tokens activos sin borrar su historial
+        if (array_key_exists('is_active', $validated) && $validated['is_active'] === false) {
+            $user->tokens()->delete();
+        }
+
         return response()->json([
             'message' => 'Usuario actualizado con éxito',
-            'user'    => $user
+            'user'    => $user->load('roles:id,name')
+        ], 200);
+    }
+
+
+    /**
+     * Activar / Desactivar usuario sin eliminar su historial
+     */
+    public function toggleStatus($id)
+    {
+        $user = User::findOrFail($id);
+        $user->is_active = ! $user->is_active;
+        $user->save();
+
+        if (! $user->is_active) {
+            $user->tokens()->delete();
+        }
+
+        return response()->json([
+            'message' => $user->is_active ? 'Usuario activado' : 'Usuario desactivado',
+            'user'    => $user->load('roles:id,name')
+        ], 200);
+    }
+
+
+    /**
+     * Reenviar invitación por correo si aún no configura su contraseña
+     */
+    public function resendInvitation($id)
+    {
+        $user = User::findOrFail($id);
+        $token = Password::createToken($user);
+        $user->notify(new UserInvitationNotification($token));
+
+        return response()->json([
+            'message' => 'Invitación reenviada a ' . $user->email
         ], 200);
     }
 
@@ -121,14 +201,14 @@ class UserController extends Controller
     {
         $user = User::findOrFail($id);
 
-        // 1. Revocamos todos sus tokens para que su sesión muera en todos lados
+        //Revocamos todos sus tokens para que su sesión muera en todos lados
         $user->tokens()->delete();
 
-        // 2. Ejecutamos el Soft Delete (requiere el trait SoftDeletes en el Modelo User)
+        //Soft Delete (requiere el trait SoftDeletes en el Modelo User)
         $user->delete();
 
         return response()->json([
-            'message' => 'Usuario eliminado lógicamente y sesiones cerradas con éxito'
+            'message' => 'Usuario eliminado y sesiones cerradas con éxito'
         ], 200);
     }
 }

@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\RoleController;
 use App\Http\Controllers\OptionListController;
 use App\Http\Controllers\OptionGroupController;
 
@@ -24,18 +25,17 @@ use App\Http\Controllers\IntegrationController;
 use App\Http\Controllers\IntegrationFileController;
 
 use App\Http\Controllers\DeviceMaintenanceController;
+use App\Http\Controllers\OrganizationalScopeController;
 
 /*
 |--------------------------------------------------------------------------
-| API Routes
+| Public Routes
 |--------------------------------------------------------------------------
 */
-
-// Public
 Route::post('/login', [AuthController::class, 'login']);
+Route::post('/set-password', [AuthController::class, 'setPassword']);
 
 Route::post('/metrics', function (Request $request) {
-
     $data = $request->all();
 
     $lastMetric = ServerMetric::where('name', $data['hostname'])
@@ -46,34 +46,22 @@ Route::post('/metrics', function (Request $request) {
     $lastHadAlerts = $lastMetric && !empty($lastMetric->stats['alerts'] ?? []);
 
     if ($currentHasAlerts) {
-
-        // Siempre insert
         ServerMetric::create([
             'name' => $data['hostname'],
             'stats' => $data,
         ]);
-
     } else {
-
         if (!$lastMetric) {
-
-            // Primer registro
             ServerMetric::create([
                 'name' => $data['hostname'],
                 'stats' => $data,
             ]);
-
         } else if ($lastHadAlerts) {
-
-            // recovery (alert → fine)
             ServerMetric::create([
                 'name' => $data['hostname'],
                 'stats' => $data,
             ]);
-
         } else {
-
-            // revisar el anterior
             $previousMetric = ServerMetric::where('name', $data['hostname'])
                 ->latest()
                 ->skip(1)
@@ -82,16 +70,11 @@ Route::post('/metrics', function (Request $request) {
             $previousHadAlerts = $previousMetric && !empty($previousMetric->stats['alerts'] ?? []);
 
             if ($previousHadAlerts) {
-
-                // transición importante (fin de alerta)
                 ServerMetric::create([
                     'name' => $data['hostname'],
                     'stats' => $data,
                 ]);
-
             } else {
-
-                // update normal (estado estable)
                 $lastMetric->update([
                     'stats' => $data,
                 ]);
@@ -99,7 +82,6 @@ Route::post('/metrics', function (Request $request) {
         }
     }
 
-    // evento siempre se dispara
     event(new ServerMetricsUpdated($data));
 
     return response()->json(['success' => true]);
@@ -115,64 +97,131 @@ Route::prefix('integration-file')->group(function () {
     Route::get('/{id}/preview', [IntegrationFileController::class, 'preview']);
 });
 
+/*
+|--------------------------------------------------------------------------
+| General Authenticated Routes (Cualquier rol autenticado)
+|--------------------------------------------------------------------------
+*/
 Route::middleware('auth:sanctum')->group(function () {
-
-    // Auth
     Route::post('/logout', [AuthController::class, 'logout']);
-    Route::get('/user', fn (Request $request) => $request->user());
+    Route::get('/user', function (Request $request) {
+        $user = $request->user();
+        return response()->json(array_merge($user->toArray(), [
+            'role'        => $user->getRoleNames()->first(),
+            'roles'       => $user->getRoleNames(),
+            'permissions' => $user->getAllPermissions()->pluck('name'),
+        ]));
+    });
+    Route::get('/users/responsibles', [UserController::class, 'getResponsibles']);
+    Route::get('/roles', [RoleController::class, 'index']);
+    Route::get('/options', [OptionListController::class, 'get']);
+    Route::get('/option-groups', [OptionGroupController::class, 'get']);
+    Route::get('/organizational-scopes/active', [OrganizationalScopeController::class, 'activeGrouped']);
+});
 
-    /*
-    |--------------------------------------------------------------------------
-    | Users
-    |--------------------------------------------------------------------------
-    */
-    Route::prefix('users')->group(function () {
-        Route::get('/', [UserController::class, 'get']);
-        Route::post('/', [UserController::class, 'create']);
-        Route::get('/responsibles', [UserController::class, 'getResponsibles']);
-        Route::get('/{id}', [UserController::class, 'show']);
-        Route::put('/{id}', [UserController::class, 'update']);
-        Route::delete('/{id}', [UserController::class, 'delete']);
+/*
+|--------------------------------------------------------------------------
+| Sistema Global: Usuarios (Desagrupado de IT)
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth:sanctum', 'permission:administracion.acceder'])
+    ->prefix('users')
+    ->group(function () {
+        Route::get('/', [UserController::class, 'get'])
+            ->middleware('permission:administracion.usuarios.cuentas.ver');
+        Route::post('/', [UserController::class, 'create'])
+            ->middleware('permission:administracion.usuarios.cuentas.crear');
+        Route::get('/{id}', [UserController::class, 'show'])
+            ->middleware('permission:administracion.usuarios.cuentas.ver');
+        Route::put('/{id}', [UserController::class, 'update'])
+            ->middleware('permission:administracion.usuarios.cuentas.editar');
+        Route::patch('/{id}/toggle-status', [UserController::class, 'toggleStatus'])
+            ->middleware('permission:administracion.usuarios.cuentas.editar');
+        Route::post('/{id}/resend-invitation', [UserController::class, 'resendInvitation'])
+            ->middleware('permission:administracion.usuarios.cuentas.editar');
+        Route::delete('/{id}', [UserController::class, 'delete'])
+            ->middleware('permission:administracion.usuarios.cuentas.eliminar');
     });
 
+/*
+|--------------------------------------------------------------------------
+| Sistema Global: Organización (UN, CC y Departamentos)
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth:sanctum', 'permission:administracion.acceder'])
+    ->prefix('organizational-scopes')
+    ->group(function () {
+        Route::get('/', [OrganizationalScopeController::class, 'index'])
+            ->middleware('permission:administracion.organizacion.alcances.ver');
+        Route::post('/', [OrganizationalScopeController::class, 'store'])
+            ->middleware('permission:administracion.organizacion.alcances.crear');
+        Route::put('/{id}', [OrganizationalScopeController::class, 'update'])
+            ->middleware('permission:administracion.organizacion.alcances.editar');
+        Route::patch('/{id}/toggle-status', [OrganizationalScopeController::class, 'toggleStatus'])
+            ->middleware('permission:administracion.organizacion.alcances.editar');
+        Route::delete('/{id}', [OrganizationalScopeController::class, 'destroy'])
+            ->middleware('permission:administracion.organizacion.alcances.eliminar');
+    });
+
+/*
+|--------------------------------------------------------------------------
+| Administración: Roles y Permisos (CRUD)
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth:sanctum', 'permission:administracion.acceder'])->group(function () {
+    Route::get('/permissions-grouped', [RoleController::class, 'groupedPermissions'])
+        ->middleware('permission:administracion.roles.permisos.ver');
+
+    Route::prefix('roles')->group(function () {
+        Route::get('/permissions', [RoleController::class, 'groupedPermissions'])
+            ->middleware('permission:administracion.roles.permisos.ver');
+        Route::post('/', [RoleController::class, 'store'])
+            ->middleware('permission:administracion.roles.permisos.crear');
+        Route::put('/{id}', [RoleController::class, 'update'])
+            ->middleware('permission:administracion.roles.permisos.editar');
+        Route::delete('/{id}', [RoleController::class, 'destroy'])
+            ->middleware('permission:administracion.roles.permisos.eliminar');
+    });
+});
+
+
+/*
+|--------------------------------------------------------------------------
+| Sistema: IT (Protegido desde la entrada por it.acceder)
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth:sanctum', 'permission:it.acceder'])->group(function () {
+
     /*
     |--------------------------------------------------------------------------
-    | Options
+    | Options & Catalogs
     |--------------------------------------------------------------------------
     */
     Route::prefix('options')->group(function () {
         Route::get('/', [OptionListController::class, 'get']);
-        Route::post('/', [OptionListController::class, 'create']);
-        Route::put('/{id}', [OptionListController::class, 'update']);
-        Route::delete('/{id}', [OptionListController::class, 'delete']);
+        Route::post('/', [OptionListController::class, 'create'])
+            ->middleware('permission:administracion.roles.permisos.crear');
+        Route::put('/{id}', [OptionListController::class, 'update'])
+            ->middleware('permission:administracion.roles.permisos.editar');
+        Route::delete('/{id}', [OptionListController::class, 'delete'])
+            ->middleware('permission:administracion.roles.permisos.eliminar');
     });
 
     Route::prefix('option-groups')->group(function () {
         Route::get('/', [OptionGroupController::class, 'get']);
-        Route::post('/', [OptionGroupController::class, 'create']);
-        Route::put('/{id}', [OptionGroupController::class, 'update']);
-        Route::delete('/{id}', [OptionGroupController::class, 'delete']);
+        Route::post('/', [OptionGroupController::class, 'create'])
+            ->middleware('permission:administracion.roles.permisos.crear');
+        Route::put('/{id}', [OptionGroupController::class, 'update'])
+            ->middleware('permission:administracion.roles.permisos.editar');
+        Route::delete('/{id}', [OptionGroupController::class, 'delete'])
+            ->middleware('permission:administracion.roles.permisos.eliminar');
     });
-
     /*
     |--------------------------------------------------------------------------
-    | Devices
+    | Infraestructura (Devices, Servers, NAS, Network, Access & Maintenance)
     |--------------------------------------------------------------------------
     */
-    Route::prefix('server-devices')->group(function () {
-        Route::get('/', [ServerDeviceController::class, 'get']);
-        Route::get('/{id}', [ServerDeviceController::class, 'getById']);
-        Route::post('/', [ServerDeviceController::class, 'create']);
-        Route::put('/{id}', [ServerDeviceController::class, 'update']);
-        Route::delete('/{id}', [ServerDeviceController::class, 'delete']);
-    });
-
-    Route::middleware('auth:sanctum')->group(function () {
-        Route::post('/servers/{server}/access-request', [ServerAccessRequestController::class, 'store']);
-    });
-
     Route::get('/devices', function () {
-
         return \App\Models\ServerMetric::select('name', 'stats', 'created_at')
             ->whereIn('id', function ($query) {
                 $query->selectRaw('MAX(id)')
@@ -180,111 +229,159 @@ Route::middleware('auth:sanctum')->group(function () {
                     ->groupBy('name');
             })
             ->get();
+    })->middleware('permission:it.dashboard.resumen.ver');
+
+    Route::prefix('server-devices')->group(function () {
+        Route::get('/', [ServerDeviceController::class, 'get'])
+            ->middleware('permission:it.infraestructura.equipos.ver');
+        Route::get('/{id}', [ServerDeviceController::class, 'getById'])
+            ->middleware('permission:it.infraestructura.equipos.ver');
+        Route::post('/', [ServerDeviceController::class, 'create'])
+            ->middleware('permission:it.infraestructura.equipos.crear');
+        Route::put('/{id}', [ServerDeviceController::class, 'update'])
+            ->middleware('permission:it.infraestructura.equipos.editar');
+        Route::delete('/{id}', [ServerDeviceController::class, 'delete'])
+            ->middleware('permission:it.infraestructura.equipos.eliminar');
     });
 
+    Route::post('/servers/{server}/access-request', [ServerAccessRequestController::class, 'store'])
+        ->middleware('permission:it.infraestructura.equipos.ver');
+
     Route::prefix('nas-devices')->group(function () {
-        Route::get('/', [NasDeviceController::class, 'get']);
-        Route::get('/{id}', [NasDeviceController::class, 'getById']);
-        Route::post('/', [NasDeviceController::class, 'create']);
-        Route::put('/{id}', [NasDeviceController::class, 'update']);
-        Route::delete('/{id}', [NasDeviceController::class, 'delete']);
+        Route::get('/', [NasDeviceController::class, 'get'])
+            ->middleware('permission:it.infraestructura.equipos.ver');
+        Route::get('/{id}', [NasDeviceController::class, 'getById'])
+            ->middleware('permission:it.infraestructura.equipos.ver');
+        Route::post('/', [NasDeviceController::class, 'create'])
+            ->middleware('permission:it.infraestructura.equipos.crear');
+        Route::put('/{id}', [NasDeviceController::class, 'update'])
+            ->middleware('permission:it.infraestructura.equipos.editar');
+        Route::delete('/{id}', [NasDeviceController::class, 'delete'])
+            ->middleware('permission:it.infraestructura.equipos.eliminar');
     });
 
     Route::prefix('network-devices')->group(function () {
-        Route::get('/', [NetworkDeviceController::class, 'get']);
-        Route::post('/', [NetworkDeviceController::class, 'create']);
-        Route::put('/{id}', [NetworkDeviceController::class, 'update']);
-        Route::delete('/{id}', [NetworkDeviceController::class, 'delete']);
+        Route::get('/', [NetworkDeviceController::class, 'get'])
+            ->middleware('permission:it.infraestructura.equipos.ver');
+        Route::post('/', [NetworkDeviceController::class, 'create'])
+            ->middleware('permission:it.infraestructura.equipos.crear');
+        Route::put('/{id}', [NetworkDeviceController::class, 'update'])
+            ->middleware('permission:it.infraestructura.equipos.editar');
+        Route::delete('/{id}', [NetworkDeviceController::class, 'delete'])
+            ->middleware('permission:it.infraestructura.equipos.eliminar');
     });
 
-    /*
-    |--------------------------------------------------------------------------
-    | Access & Users (Servers)
-    |--------------------------------------------------------------------------
-    */
     Route::prefix('server-access')->group(function () {
-        Route::get('/', [ServerAccessController::class, 'get']);
-        Route::post('/', [ServerAccessController::class, 'create']);
-        Route::put('/{id}', [ServerAccessController::class, 'update']);
-        Route::delete('/{id}', [ServerAccessController::class, 'delete']);
+        Route::get('/', [ServerAccessController::class, 'get'])
+            ->middleware('permission:it.infraestructura.equipos.ver');
+        Route::post('/', [ServerAccessController::class, 'create'])
+            ->middleware('permission:it.infraestructura.equipos.crear');
+        Route::put('/{id}', [ServerAccessController::class, 'update'])
+            ->middleware('permission:it.infraestructura.equipos.editar');
+        Route::delete('/{id}', [ServerAccessController::class, 'delete'])
+            ->middleware('permission:it.infraestructura.equipos.eliminar');
     });
 
     Route::prefix('server-users')->group(function () {
-        Route::get('/', [ServerUsersController::class, 'get']);
-        Route::post('/', [ServerUsersController::class, 'create']);
-        Route::put('/{id}', [ServerUsersController::class, 'update']);
-        Route::delete('/{id}', [ServerUsersController::class, 'delete']);
+        Route::get('/', [ServerUsersController::class, 'get'])
+            ->middleware('permission:it.infraestructura.equipos.ver');
+        Route::post('/', [ServerUsersController::class, 'create'])
+            ->middleware('permission:it.infraestructura.equipos.crear');
+        Route::put('/{id}', [ServerUsersController::class, 'update'])
+            ->middleware('permission:it.infraestructura.equipos.editar');
+        Route::delete('/{id}', [ServerUsersController::class, 'delete'])
+            ->middleware('permission:it.infraestructura.equipos.eliminar');
+    });
+
+    Route::prefix('device-maintenances')->group(function () {
+        Route::get('/', [DeviceMaintenanceController::class, 'get'])
+            ->middleware('permission:it.infraestructura.equipos.ver');
+        Route::post('/', [DeviceMaintenanceController::class, 'create'])
+            ->middleware('permission:it.infraestructura.equipos.crear');
+        Route::put('/{id}', [DeviceMaintenanceController::class, 'update'])
+            ->middleware('permission:it.infraestructura.equipos.editar');
+        Route::delete('/{id}', [DeviceMaintenanceController::class, 'delete'])
+            ->middleware('permission:it.infraestructura.equipos.eliminar');
     });
 
     /*
     |--------------------------------------------------------------------------
-    | Systems
+    | Systems & Knowledge Base (FAQs)
     |--------------------------------------------------------------------------
     */
     Route::prefix('systems')->group(function () {
-        Route::get('/', [SystemController::class, 'get']);
-        Route::get('/{id}', [SystemController::class, 'getById']);
-        Route::post('/', [SystemController::class, 'create']);
-        Route::put('/{id}', [SystemController::class, 'update']);
-        Route::delete('/{id}', [SystemController::class, 'delete']);
+        Route::get('/', [SystemController::class, 'get'])
+            ->middleware('permission:it.sistemas.catalogo.ver');
+        Route::get('/{id}', [SystemController::class, 'getById'])
+            ->middleware('permission:it.sistemas.catalogo.ver');
+        Route::post('/', [SystemController::class, 'create'])
+            ->middleware('permission:it.sistemas.catalogo.crear');
+        Route::put('/{id}', [SystemController::class, 'update'])
+            ->middleware('permission:it.sistemas.catalogo.editar');
+        Route::delete('/{id}', [SystemController::class, 'delete'])
+            ->middleware('permission:it.sistemas.catalogo.eliminar');
     });
 
     Route::prefix('files')->group(function () {
-        Route::get('/', [SystemFileController::class, 'get']);
-        Route::post('/', [SystemFileController::class, 'upload']);
-        Route::get('/{id}/download', [SystemFileController::class, 'download']);
-        Route::get('/{id}/preview', [SystemFileController::class, 'preview']);
-        Route::put('/{id}', [SystemFileController::class, 'update']);
-        Route::delete('/{id}', [SystemFileController::class, 'delete']);
+        Route::get('/', [SystemFileController::class, 'get'])
+            ->middleware('permission:it.sistemas.catalogo.ver');
+        Route::post('/', [SystemFileController::class, 'upload'])
+            ->middleware('permission:it.sistemas.catalogo.crear');
+        Route::get('/{id}/download', [SystemFileController::class, 'download'])
+            ->middleware('permission:it.sistemas.catalogo.ver');
+        Route::get('/{id}/preview', [SystemFileController::class, 'preview'])
+            ->middleware('permission:it.sistemas.catalogo.ver');
+        Route::put('/{id}', [SystemFileController::class, 'update'])
+            ->middleware('permission:it.sistemas.catalogo.editar');
+        Route::delete('/{id}', [SystemFileController::class, 'delete'])
+            ->middleware('permission:it.sistemas.catalogo.eliminar');
     });
 
-    
+    Route::prefix('faqs')->group(function () {
+        Route::get('/', [SystemFaqController::class, 'get'])
+            ->middleware('permission:it.sistemas.catalogo.ver');
+        Route::get('/grouped', [SystemFaqController::class, 'grouped'])
+            ->middleware('permission:it.sistemas.catalogo.ver');
+        Route::get('/{id}', [SystemFaqController::class, 'getById'])
+            ->middleware('permission:it.sistemas.catalogo.ver');
+        Route::post('/', [SystemFaqController::class, 'create'])
+            ->middleware('permission:it.sistemas.catalogo.crear');
+        Route::put('/{id}', [SystemFaqController::class, 'update'])
+            ->middleware('permission:it.sistemas.catalogo.editar');
+        Route::delete('/{id}', [SystemFaqController::class, 'delete'])
+            ->middleware('permission:it.sistemas.catalogo.eliminar');
+    });
+
     /*
     |--------------------------------------------------------------------------
     | Integrations
     |--------------------------------------------------------------------------
     */
     Route::prefix('integrations')->group(function () {
-        Route::get('/', [IntegrationController::class, 'get']);
-        Route::get('/{id}', [IntegrationController::class, 'getById']);
-        Route::post('/', [IntegrationController::class, 'create']);
-        Route::put('/{id}', [IntegrationController::class, 'update']);
-        Route::patch('/{id}/deactivate', [IntegrationController::class, 'deactivate']);
+        Route::get('/', [IntegrationController::class, 'get'])
+            ->middleware('permission:it.integraciones.conexiones.ver');
+        Route::get('/{id}', [IntegrationController::class, 'getById'])
+            ->middleware('permission:it.integraciones.conexiones.ver');
+        Route::post('/', [IntegrationController::class, 'create'])
+            ->middleware('permission:it.integraciones.conexiones.crear');
+        Route::put('/{id}', [IntegrationController::class, 'update'])
+            ->middleware('permission:it.integraciones.conexiones.editar');
+        Route::patch('/{id}/deactivate', [IntegrationController::class, 'deactivate'])
+            ->middleware('permission:it.integraciones.conexiones.eliminar');
     });
 
     Route::prefix('integration-files')->group(function () {
-        Route::get('/', [IntegrationFileController::class, 'get']);
-        Route::post('/', [IntegrationFileController::class, 'upload']);
-        Route::get('/{id}/download', [IntegrationFileController::class, 'download']);
-        Route::get('/{id}/preview', [IntegrationFileController::class, 'preview']);
-        Route::put('/{id}', [IntegrationFileController::class, 'update']);
-        Route::delete('/{id}', [IntegrationFileController::class, 'delete']);
+        Route::get('/', [IntegrationFileController::class, 'get'])
+            ->middleware('permission:it.integraciones.conexiones.ver');
+        Route::post('/', [IntegrationFileController::class, 'upload'])
+            ->middleware('permission:it.integraciones.conexiones.crear');
+        Route::get('/{id}/download', [IntegrationFileController::class, 'download'])
+            ->middleware('permission:it.integraciones.conexiones.ver');
+        Route::get('/{id}/preview', [IntegrationFileController::class, 'preview'])
+            ->middleware('permission:it.integraciones.conexiones.ver');
+        Route::put('/{id}', [IntegrationFileController::class, 'update'])
+            ->middleware('permission:it.integraciones.conexiones.editar');
+        Route::delete('/{id}', [IntegrationFileController::class, 'delete'])
+            ->middleware('permission:it.integraciones.conexiones.eliminar');
     });
-
-    /*
-    |--------------------------------------------------------------------------
-    | FAQs (Knowledge Base)
-    |--------------------------------------------------------------------------
-    */
-    Route::prefix('faqs')->group(function () {
-        Route::get('/', [SystemFaqController::class, 'get']);
-        Route::get('/grouped', [SystemFaqController::class, 'grouped']);
-        Route::get('/{id}', [SystemFaqController::class, 'getById']);
-        Route::post('/', [SystemFaqController::class, 'create']);
-        Route::put('/{id}', [SystemFaqController::class, 'update']);
-        Route::delete('/{id}', [SystemFaqController::class, 'delete']);
-    });
-
-    /*
-    |--------------------------------------------------------------------------
-    | Maintenance
-    |--------------------------------------------------------------------------
-    */
-    Route::prefix('device-maintenances')->group(function () {
-        Route::get('/', [DeviceMaintenanceController::class, 'get']);
-        Route::post('/', [DeviceMaintenanceController::class, 'create']);
-        Route::put('/{id}', [DeviceMaintenanceController::class, 'update']);
-        Route::delete('/{id}', [DeviceMaintenanceController::class, 'delete']);
-    });
-
 });
