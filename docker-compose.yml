@@ -7,6 +7,7 @@ services:
       - "8000:8000"
     volumes:
       - .:/var/www
+      - vendor_data:/var/www/vendor
     environment:
       - DB_HOST=db
     depends_on:
@@ -24,6 +25,7 @@ services:
       - "8088:8088"
     volumes:
       - .:/var/www
+      - vendor_data:/var/www/vendor
     depends_on:
       - app
     networks:
@@ -73,3 +75,4 @@ networks:
 
 volumes:
   postgres_data:
+  vendor_data:
