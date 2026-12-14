@@ -8,11 +8,14 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Laravel\Sanctum\HasApiTokens;
+use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
-    use HasFactory, Notifiable, SoftDeletes, HasApiTokens;
+    use HasFactory, Notifiable, SoftDeletes, HasApiTokens, HasRoles;
+
+    protected $with = ['roles'];
 
     /**
      * The attributes that are mass assignable.
@@ -24,6 +27,11 @@ class User extends Authenticatable
         'email',
         'password',
         'level',
+        'position',
+        'phone',
+        'scope_type',
+        'scope_items',
+        'is_active',
     ];
 
     /**
@@ -45,7 +53,9 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
-            'password' => 'hashed',
+            'password'          => 'hashed',
+            'scope_items'       => 'array',
+            'is_active'         => 'boolean',
         ];
     }
 }
