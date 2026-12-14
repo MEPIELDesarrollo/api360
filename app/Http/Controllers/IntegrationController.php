@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Integration;
 use App\Models\OptionList;
+use App\Traits\FiltersByPermission;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -24,7 +25,12 @@ class IntegrationController extends Controller
 
     public function get()
     {
-        $integrations = Integration::with(self::RELATIONS)->latest()->get();
+        $query = Integration::with(self::RELATIONS)->latest();
+
+        // Mientras 'it.integraciones.conexiones.ver' no tenga ramas hijas en BD, el Trait devuelve todos los registros sin filtrar
+        $this->applyPermissionDataFilter($query, 'it.integraciones.conexiones.ver', 'category');
+
+        $integrations = $query->get();
 
         return response()->json([
             'count' => $integrations->count(),

@@ -3,25 +3,31 @@
 namespace App\Http\Controllers;
 
 use App\Models\System;
+use App\Traits\FiltersByPermission;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
 
 class SystemController extends Controller
 {
-    public function get(Request $request)
+    use FiltersByPermission;
+
+   public function get(Request $request)
     {
-        $systems = System::with([
+        $query = System::with([
             'server',
             'status',
             'priority',
-            'area', 
+            'area',
             'areas',
             'responsible',
             'faqs',
             'files'
-        ])
-        ->orderBy('id', 'desc')
-        ->get();
+        ])->orderBy('id', 'desc');
+
+        // Filtra según el slug o nombre del área en option_lists
+        $this->applyPermissionRelationFilter($query, 'it.sistemas.catalogo.ver', ['area', 'areas']);
+
+        $systems = $query->get();
 
         return response()->json([
             'count' => $systems->count(),
