@@ -10,7 +10,7 @@ return new class extends Migration
     {
         Schema::create('organizational_scopes', function (Blueprint $table) {
             $table->id();
-            $table->string('type', 30)->index(); // 'UN' | 'CC' | 'Departamento'
+            $table->string('type', 30)->index(); // 'UN' | 'CC' | 'Area'
             $table->string('code', 50)->nullable(); // Ej: UN-GDL, CC-100, DEP-IT
             $table->string('name', 150);            // Ej: Operaciones, Sistemas / IT
             $table->string('description')->nullable();

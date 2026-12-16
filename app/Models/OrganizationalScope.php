@@ -11,16 +11,19 @@ class OrganizationalScope extends Model
 
     protected $fillable = [
         'type',
+        'parent_id',
         'code',
         'name',
         'description',
         'is_active',
     ];
 
-    protected function casts(): array
+    protected $casts = [
+        'is_active' => 'boolean',
+    ];
+
+    public function parent()
     {
-        return [
-            'is_active' => 'boolean',
-        ];
+        return $this->belongsTo(self::class, 'parent_id');
     }
 }

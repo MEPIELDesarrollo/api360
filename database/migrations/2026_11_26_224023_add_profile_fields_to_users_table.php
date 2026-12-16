@@ -12,7 +12,7 @@ return new class extends Migration
             $table->string('password')->nullable()->change();
             $table->string('position')->nullable()->after('email');       // Puesto
             $table->string('phone', 30)->nullable()->after('position');   // Teléfono
-            $table->string('scope_type', 30)->nullable()->after('phone'); // UN | CC | Departamento
+            $table->string('scope_type', 30)->nullable()->after('phone'); // UN | CC | Area
             $table->json('scope_items')->nullable()->after('scope_type'); // Elementos seleccionados
             $table->boolean('is_active')->default(true)->after('scope_items');
         });

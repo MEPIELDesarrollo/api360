@@ -45,7 +45,7 @@ class UserController extends Controller
             'name'        => 'required|string|max:255',
             'email'       => 'required|string|email|max:255|unique:users,email',
             'role'        => 'required|string|exists:roles,name',
-            'scope_type'  => ['required', Rule::in(['UN', 'CC', 'Departamento'])],
+            'scope_type'  => ['required', Rule::in(['UN / CC', 'Area'])],
             'scope_items' => 'required|array|min:1',
             'scope_items.*' => 'string|max:255',
             'position'    => 'required|string|max:150',
@@ -124,7 +124,7 @@ class UserController extends Controller
                 Rule::unique('users', 'email')->ignore($user->id)
             ],
             'role'        => 'sometimes|string|exists:roles,name',
-            'scope_type'  => ['sometimes', Rule::in(['UN', 'CC', 'Departamento'])],
+            'scope_type'  => ['sometimes', Rule::in(['UN / CC', 'Area'])],
             'scope_items' => 'sometimes|array|min:1',
             'scope_items.*' => 'string|max:255',
             'position'    => 'sometimes|string|max:150',

@@ -13,7 +13,7 @@ class SystemController extends Controller
 
    public function get(Request $request)
     {
-        $query = System::with([
+        $systems = System::with([
             'server',
             'status',
             'priority',
@@ -22,12 +22,9 @@ class SystemController extends Controller
             'responsible',
             'faqs',
             'files'
-        ])->orderBy('id', 'desc');
-
-        // Filtra según el slug o nombre del área en option_lists
-        $this->applyPermissionRelationFilter($query, 'it.sistemas.catalogo.ver', ['area', 'areas']);
-
-        $systems = $query->get();
+        ])
+        ->orderBy('id', 'desc')
+        ->get();
 
         return response()->json([
             'count' => $systems->count(),

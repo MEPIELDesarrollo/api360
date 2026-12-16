@@ -22,6 +22,7 @@ class RolesAndPermissionsSeeder extends Seeder
             ->orWhere('name', 'like', 'usuarios.%')
             ->orWhere('name', 'like', 'organizacion.%')
             ->orWhere('name', 'like', 'it.administracion.%')
+            ->orWhere('name', 'like', 'it.sistemas.catalogo.ver.%')
             ->delete();
 
         $permissions = [
@@ -64,34 +65,34 @@ class RolesAndPermissionsSeeder extends Seeder
                 'feature' => 'Cuentas',
                 'label'   => 'Eliminar usuarios',
             ],
-            // Submódulo: UN / CC / Departamentos
+            // Submódulo: UN / CC / Areas
             [
                 'name'    => 'administracion.organizacion.alcances.ver',
                 'system'  => 'Administración',
                 'module'  => 'UN / CC / Deptos',
                 'feature' => 'Alcances',
-                'label'   => 'Ver listado de UN, CC y Departamentos',
+                'label'   => 'Ver listado de UN, CC y Areas',
             ],
             [
                 'name'    => 'administracion.organizacion.alcances.crear',
                 'system'  => 'Administración',
                 'module'  => 'UN / CC / Deptos',
                 'feature' => 'Alcances',
-                'label'   => 'Crear UN, CC o Departamento',
+                'label'   => 'Crear UN, CC o Area',
             ],
             [
                 'name'    => 'administracion.organizacion.alcances.editar',
                 'system'  => 'Administración',
                 'module'  => 'UN / CC / Deptos',
                 'feature' => 'Alcances',
-                'label'   => 'Editar UN, CC o Departamento',
+                'label'   => 'Editar UN, CC o Area',
             ],
             [
                 'name'    => 'administracion.organizacion.alcances.eliminar',
                 'system'  => 'Administración',
                 'module'  => 'UN / CC / Deptos',
                 'feature' => 'Alcances',
-                'label'   => 'Eliminar UN, CC o Departamento',
+                'label'   => 'Eliminar UN, CC o Area',
             ],
             // Submódulo: Roles y Permisos
             [
@@ -153,7 +154,7 @@ class RolesAndPermissionsSeeder extends Seeder
             ],
 
                 // Ramas desplegables debajo de "Ver sistemas"
-                [
+               /* [
                     'name'        => 'it.sistemas.catalogo.ver.desarrollo',
                     'parent_name' => 'it.sistemas.catalogo.ver',
                     'system'      => 'IT',
@@ -176,7 +177,7 @@ class RolesAndPermissionsSeeder extends Seeder
                     'module'      => 'Sistemas',
                     'feature'     => 'Catálogo',
                     'label'       => 'Sistemas Administrativos / ERP',
-                ],
+                ],*/
             [
                 'name'    => 'it.sistemas.catalogo.crear',
                 'system'  => 'IT',
@@ -263,7 +264,6 @@ class RolesAndPermissionsSeeder extends Seeder
             Permission::updateOrCreate(
                 ['name' => $perm['name'], 'guard_name' => 'web'],
                 [
-                    'parent_name' => $perm['parent_name'] ?? null,
                     'system'  => $perm['system'],
                     'module'  => $perm['module'],
                     'feature' => $perm['feature'],

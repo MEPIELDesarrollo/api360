@@ -145,7 +145,7 @@ Route::middleware(['auth:sanctum', 'permission:administracion.acceder'])
 
 /*
 |--------------------------------------------------------------------------
-| Sistema Global: Organización (UN, CC y Departamentos)
+| Sistema Global: Organización (UN, CC y Areas)
 |--------------------------------------------------------------------------
 */
 Route::middleware(['auth:sanctum', 'permission:administracion.acceder'])
